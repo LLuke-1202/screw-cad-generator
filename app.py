@@ -1,10 +1,12 @@
-"""Screw CAD generator - feasibility test v2 (Windows + macOS).
+"""ScrewGen — offline screw CAD generator (STEP).
 
-Normal run          : window with 3D preview + "save STEP".
---selftest [--out D]: no window; build, write STEP, re-import, write selftest.log to D.
-Log file            : Windows -> next to the exe ; macOS -> ~/Library/Logs/ScrewGen/
+  ScrewGen                 normal window (pywebview)
+  ScrewGen --selftest      no window: builds sample screws, exports + checks STEP, writes selftest.log
+           [--out DIR]
+  python app.py --dev      browser test mode: http://127.0.0.1:8765 (development only)
+Log: Windows -> next to the exe ; macOS -> ~/Library/Logs/ScrewGen/
 """
-import base64
+import json
 import logging
 import os
 import platform
@@ -13,7 +15,7 @@ import threading
 import time
 import traceback
 
-APP_VERSION = "test-v3"
+APP_VERSION = "1.0.0"
 
 
 def base_dir():
@@ -33,131 +35,127 @@ def log_dir():
 
 LOG_PATH = os.path.join(log_dir(), "screwgen.log")
 logging.basicConfig(filename=LOG_PATH, filemode="w", level=logging.INFO, encoding="utf-8",
-                    format="%(asctime)s.%(msecs)03d [%(threadName)s] %(message)s", datefmt="%H:%M:%S")
+                    format="%(asctime)s [%(threadName)s] %(message)s", datefmt="%H:%M:%S")
 log = logging.getLogger("screwgen")
 
 
+class LoggedAPI:
+    """Wraps ScrewAPI so every call is logged; only public methods are exposed to JavaScript."""
+
+    def __init__(self, api):
+        self._api = api
+
+    def _run(self, name, *a):
+        t = time.time()
+        try:
+            r = getattr(self._api, name)(*a)
+            log.info("%s %.2fs", name, time.time() - t)
+            return r
+        except Exception:
+            log.error("%s FAILED\n%s", name, traceback.format_exc())
+            raise
+
+    def catalog(self): return self._run("catalog")
+    def defaults(self, sel): return self._run("defaults", sel)
+    def evaluate(self, p): return self._run("evaluate", p)
+    def kernel_status(self): return self._run("kernel_status")
+    def build(self, p): return self._run("build", p)
+    def export(self, p): return self._run("export", p)
+    def version(self): return APP_VERSION
+
+
+# ---------------------------------------------------------------------------- selftest
 def selftest(out_dir):
     os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, "selftest.log")
-    with open(path, "w", encoding="utf-8") as f:
-        def w(msg):
-            f.write(msg + "\n")
-            f.flush()
-        try:
-            w(f"version={APP_VERSION} os={platform.platform()} python={platform.python_version()}")
-            t = time.time()
-            import cadquery as cq
-            w(f"import cadquery {time.time() - t:.2f}s")
-            from geometry_test import build_m3_pan, export_step, mesh
-            t = time.time()
-            s = build_m3_pan()
-            w(f"build valid={s.isValid()} volume={s.Volume():.3f} {time.time() - t:.2f}s")
-            out = os.path.join(out_dir, "M3x10_pan_PH1.step")
-            t = time.time()
-            export_step(s, out)
-            r = cq.importers.importStep(out).val()
-            w(f"step write+reimport valid={r.isValid()} volume={r.Volume():.3f} {time.time() - t:.2f}s")
-            t = time.time()
-            v, tri = mesh(s)
-            w(f"tessellate triangles={len(tri) // 3} {time.time() - t:.2f}s")
-            ok = s.isValid() and r.isValid() and abs(r.Volume() - s.Volume()) < 0.01 * s.Volume() and len(tri) > 0
-            w("SELFTEST PASS" if ok else "SELFTEST FAIL")
-            return 0 if ok else 1
-        except Exception:
-            w(traceback.format_exc())
-            w("SELFTEST FAIL")
-            return 1
-
-
-class Api:
-    def __init__(self):
-        self._shape = None
-        self._window = None
-        self._kernel_ready = threading.Event()
-        self._kernel_error = None
-        self._kernel_seconds = None
-
-    # --- background warm-up: importing the CAD kernel is the slowest part of start-up
-    def warm_up(self):
+    lines = [f"ScrewGen {APP_VERSION} selftest  os={platform.platform()} python={platform.python_version()}"]
+    ok = True
+    try:
         t = time.time()
-        log.info("kernel import start")
-        try:
-            import cadquery  # noqa: F401
-            import geometry_test  # noqa: F401
-            self._kernel_seconds = time.time() - t
-            log.info("kernel import done %.2fs", self._kernel_seconds)
-        except Exception:
-            self._kernel_error = traceback.format_exc()
-            log.error("kernel import FAILED\n%s", self._kernel_error)
-        self._kernel_ready.set()
-
-    def status(self):
-        return dict(ready=self._kernel_ready.is_set(), error=self._kernel_error, seconds=self._kernel_seconds,
-                    log=LOG_PATH, version=APP_VERSION, os=platform.platform())
-
-    def generate(self):
-        log.info("generate called")
-        try:
-            if not self._kernel_ready.wait(timeout=600):
-                return dict(ok=False, error="CAD 核心載入超過 10 分鐘仍未完成", log=LOG_PATH)
-            if self._kernel_error:
-                return dict(ok=False, error="CAD 核心載入失敗：\n" + self._kernel_error, log=LOG_PATH)
-            from geometry_test import build_m3_pan, mesh_arrays
-            t0 = time.time()
-            self._shape = build_m3_pan()
-            t1 = time.time()
-            log.info("build done %.2fs valid=%s", t1 - t0, self._shape.isValid())
-            verts, tris = mesh_arrays(self._shape)
-            t2 = time.time()
-            log.info("tessellate done %.2fs triangles=%d", t2 - t1, len(tris) // 3)
-            res = dict(ok=True, verts=base64.b64encode(verts.tobytes()).decode("ascii"),
-                       tris=base64.b64encode(tris.tobytes()).decode("ascii"),
-                       ntri=len(tris) // 3, volume=self._shape.Volume(), build_s=t1 - t0, mesh_s=t2 - t1)
-            log.info("payload ready, %d KB -> sending to window", (len(res["verts"]) + len(res["tris"])) // 1024)
-            return res
-        except Exception:
-            err = traceback.format_exc()
-            log.error("generate FAILED\n%s", err)
-            return dict(ok=False, error=err, log=LOG_PATH)
-
-    def js_log(self, msg):
-        log.info("[window] %s", msg)
-
-    def save_step(self):
-        import webview
-        from geometry_test import export_step
-        if self._shape is None:
-            return dict(ok=False, error="請先產生模型")
-        try:
-            dlg = getattr(webview, "FileDialog", None)
-            mode = dlg.SAVE if dlg else webview.SAVE_DIALOG
-            res = self._window.create_file_dialog(mode, save_filename="M3x10_pan_PH1.step",
-                                                 file_types=("STEP (*.step;*.stp)",))
-            if not res:
-                return dict(ok=False, error="已取消")
-            path = res if isinstance(res, str) else res[0]
+        from screwgen.api import ScrewAPI
+        api = ScrewAPI()
+        k = api.kernel_status()
+        lines.append(f"kernel ok={k['ok']} {time.time() - t:.2f}s")
+        cases = [dict(size="M3"), dict(ttype="pt", size="K30", drive="torx"),
+                 dict(system="inch", size="#6", head="flat"), dict(size="M6", head="hex", threading="partial", left=True)]
+        for sel in cases:
+            info = api.defaults(sel)
             t = time.time()
-            export_step(self._shape, path)
-            log.info("STEP saved %s %.2fs", path, time.time() - t)
-            return dict(ok=True, path=path)
-        except Exception:
-            err = traceback.format_exc()
-            log.error("save FAILED\n%s", err)
-            return dict(ok=False, error=err)
+            r = api.export(info["params"], os.path.join(out_dir, info["name"] + ".step"))
+            rep = r.get("report", {})
+            lines.append(f"{info['name']}: ok={r['ok']} gap={max(rep.get('gap_edge', 9), rep.get('gap_vertex', 9)):.1e} "
+                         f"solids={rep.get('solids')} {time.time() - t:.2f}s")
+            ok = ok and r["ok"]
+    except Exception:
+        lines.append(traceback.format_exc())
+        ok = False
+    lines.append("SELFTEST PASS" if ok else "SELFTEST FAIL")
+    with open(os.path.join(out_dir, "selftest.log"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return 0 if ok else 1
 
 
+# ---------------------------------------------------------------------------- dev server (browser testing)
+def dev_server(port=8765):
+    from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+    from screwgen.api import ScrewAPI
+    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dev_exports")
+    api = LoggedAPI(ScrewAPI(save_dialog=lambda fname: os.path.join(out, fname)))
+    os.makedirs(out, exist_ok=True)
+    web = os.path.join(base_dir(), "web")
+
+    class H(SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=web, **k)
+
+        def log_message(self, *a):
+            pass
+
+        def do_POST(self):
+            name = self.path.rsplit("/", 1)[-1]
+            n = int(self.headers.get("Content-Length", 0))
+            args = json.loads(self.rfile.read(n) or b"[]")
+            if name == "ping":
+                body = b'"pong"'
+            else:
+                try:
+                    body = json.dumps(getattr(api, name)(*args)).encode()
+                except Exception as e:
+                    self.send_response(500); self.end_headers(); self.wfile.write(str(e).encode()); return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+
+    print(f"ScrewGen dev server on http://127.0.0.1:{port}")
+    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
+
+
+# ---------------------------------------------------------------------------- window
 def main():
     if "--selftest" in sys.argv:
         out = sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else log_dir()
         sys.exit(selftest(out))
-    log.info("start version=%s os=%s python=%s frozen=%s", APP_VERSION, platform.platform(),
-             platform.python_version(), getattr(sys, "frozen", False))
+    if "--dev" in sys.argv:
+        dev_server()
+        return
+    log.info("start %s os=%s python=%s frozen=%s", APP_VERSION, platform.platform(), platform.python_version(),
+             getattr(sys, "frozen", False))
     import webview
-    api = Api()
-    threading.Thread(target=api.warm_up, name="warmup", daemon=True).start()
-    api._window = webview.create_window("螺絲 CAD 生成器 - 系統測試 v3", os.path.join(base_dir(), "web", "index.html"),
-                                       js_api=api, width=1100, height=760)
+    from screwgen.api import ScrewAPI
+    holder = {}
+
+    def save_dialog(fname):
+        dlg = getattr(webview, "FileDialog", None)
+        res = holder["win"].create_file_dialog(dlg.SAVE if dlg else webview.SAVE_DIALOG, save_filename=fname,
+                                               file_types=("STEP (*.step;*.stp)",))
+        if not res:
+            return None
+        return res if isinstance(res, str) else res[0]
+
+    core = ScrewAPI(save_dialog=save_dialog)
+    threading.Thread(target=core.kernel_status, name="warmup", daemon=True).start()  # load OCCT in background
+    holder["win"] = webview.create_window("ScrewGen — Screw CAD Generator", os.path.join(base_dir(), "web", "index.html"),
+                                          js_api=LoggedAPI(core), width=1480, height=940, min_size=(1100, 700))
     webview.start(http_server=True)
     log.info("window closed")
 

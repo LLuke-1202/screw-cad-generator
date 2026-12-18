@@ -1,12 +1,13 @@
-螺絲 CAD 生成器（測試版 v3）- Windows
+ScrewGen v1.0 - Screw CAD Generator (Windows)
 
-1. 本資料夾 ScrewGen 內的 ScrewGen.exe 與 _internal 資料夾必須放在一起。
-   請勿把 ScrewGen.exe 單獨移出來；要放桌面請用「右鍵 > 傳送到 > 桌面(建立捷徑)」。
-2. 雙擊 ScrewGen.exe 開啟。第一次開啟需載入 CAD 核心，畫面會顯示秒數，請耐心等候。
-3. 免安裝：不寫入系統。不需要時直接刪除整個 ScrewGen 資料夾即可。
-4. 記錄檔：screwgen.log（與 exe 同資料夾），回報問題時請一併提供。
+1. ScrewGen.exe and the _internal folder must stay together in this ScrewGen folder.
+   Do not move ScrewGen.exe out on its own. For a desktop icon use
+   right-click > Send to > Desktop (create shortcut).
+2. Double-click ScrewGen.exe. No installation, no internet needed.
+3. Choose the parameters on the left, check the 3D preview, then EXPORT STEP.
+   Every STEP is checked before it is written (single solid, no gaps, re-import).
+4. Log file: screwgen.log next to ScrewGen.exe - attach it when reporting a problem.
 
-自我測試（不開視窗）：
-  在本資料夾網址列輸入 cmd 按 Enter，然後執行
+Self-test (no window): type cmd in this folder's address bar, then
     start /wait ScrewGen.exe --selftest
     type selftest.log

@@ -1,15 +1,18 @@
-# 螺絲 CAD 生成器 — 系統可行性測試 v3
+# ScrewGen — Screw CAD Generator v1.0
 
-目的：確認打包後能在 Windows（公司電腦）與 macOS（Apple 晶片）上 **免安裝、離線** 執行。
+Offline tool that builds real-thread screw models and exports STEP (AP214, mm, single solid).
+Metric / inch · machine, sheet-metal tapping, PT (EJOT K), Delta PT · Flat / Rounded / Socket / Hex heads ·
+Hex, Phillips, JIS, Slotted, Torx, Tamper Torx drives · Flat / Blunt / Pointed tips.
 
-## 打包（手動）
-GitHub → Actions → **Build ScrewGen (manual)** → **Run workflow** → 選 `windows` 或 `mac` → Run。
-完成後在該次執行頁面最下方 **Artifacts** 下載。
+## Build (manual)
+GitHub → Actions → **Build ScrewGen (manual)** → **Run workflow** → choose `windows` or `mac`.
+Download the result under **Artifacts** at the bottom of the run page.
 
-## 測試回報
-- [ ] 能否開啟（是否被安全機制攔截）
-- [ ] 「載入 CAD 幾何核心」花幾秒
-- [ ] 產生模型後畫面顯示的：建模 / 網格 / 傳輸 / 總計 秒數
-- [ ] 3D 預覽可旋轉
-- [ ] STEP 能否用 CAD 開啟為實體
-- [ ] 有問題時附上 screwgen.log（位置見各平台使用說明）
+## Repository layout
+- `app.py` – entry point (window / `--selftest` / `--dev` browser test mode)
+- `screwgen/` – engine: spec tables, defaults & validation, geometry, naming, STEP export with checks
+- `web/` – user interface (HTML/CSS/JS, bundled three.js and fonts — no internet needed)
+- `dist_docs/` – read-me files copied into the packages
+- `.github/workflows/build-windows.yml` – packaging for Windows and macOS
+
+Third-party: CadQuery/OCCT (LGPL), pywebview (BSD), three.js (MIT), Barlow / JetBrains Mono fonts (OFL).
