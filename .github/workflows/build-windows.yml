@@ -1,11 +1,11 @@
 name: Build ScrewGen (manual)
 
-# 只在手動按下時打包：Actions > Build ScrewGen (manual) > Run workflow > 選擇平台
+# Manual only: Actions > Build ScrewGen (manual) > Run workflow > choose platform
 on:
   workflow_dispatch:
     inputs:
       platform:
-        description: "打包平台"
+        description: "Platform to build"
         required: true
         default: windows
         type: choice
@@ -14,7 +14,10 @@ on:
           - mac
 
 env:
-  PYI_COLLECT: >-
+  PYI_OPTS: >-
+    --noconfirm --clean --onedir --windowed --name ScrewGen
+    --add-data web:web
+    --hidden-import screwgen.geometry --hidden-import screwgen.export
     --collect-all cadquery --collect-all OCP --collect-all vtkmodules
     --collect-all casadi --collect-all nlopt --collect-all webview
 
@@ -35,7 +38,7 @@ jobs:
       - name: Self-test in plain Python
         run: python app.py --selftest --out st_py; Get-Content st_py\selftest.log
       - name: Build with PyInstaller
-        run: pyinstaller --noconfirm --clean --onedir --windowed --name ScrewGen --add-data "web:web" ${{ env.PYI_COLLECT }} app.py
+        run: pyinstaller ${{ env.PYI_OPTS }} app.py
       - name: Self-test the packaged exe
         shell: pwsh
         run: |
@@ -49,7 +52,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: ScrewGen-windows
-          path: dist/   # zip 內為 ScrewGen/ 資料夾
+          path: dist/   # the zip contains the ScrewGen/ folder
 
   mac:
     if: ${{ inputs.platform == 'mac' }}
@@ -67,7 +70,7 @@ jobs:
       - name: Self-test in plain Python
         run: python app.py --selftest --out st_py && cat st_py/selftest.log
       - name: Build with PyInstaller
-        run: pyinstaller --noconfirm --clean --onedir --windowed --name ScrewGen --osx-bundle-identifier tw.ll.screwgen --add-data "web:web" ${{ env.PYI_COLLECT }} app.py
+        run: pyinstaller ${{ env.PYI_OPTS }} --osx-bundle-identifier tw.ll.screwgen app.py
       - name: Self-test the packaged app
         run: |
           dist/ScrewGen.app/Contents/MacOS/ScrewGen --selftest --out "$RUNNER_TEMP/st"; rc=$?
