@@ -1,6 +1,9 @@
 name: Build ScrewGen (manual)
 
 # Manual only: Actions > Build ScrewGen (manual) > Run workflow > choose platform
+# Windows produces TWO packages to compare on company PCs:
+#   ScrewGen-windows-exe       self-compiled PyInstaller bootloader + version info + icon (no UPX)
+#   ScrewGen-windows-portable  official signed Python runtime (pythonw.exe) + ScrewGen.bat, no self-built exe
 on:
   workflow_dispatch:
     inputs:
@@ -14,32 +17,41 @@ on:
           - mac
 
 env:
-  PYI_OPTS: >-
-    --noconfirm --clean --onedir --windowed --name ScrewGen
+  PYI_COMMON: >-
+    --noconfirm --clean --onedir --windowed --noupx --name ScrewGen
     --add-data web:web
     --hidden-import screwgen.geometry --hidden-import screwgen.export
     --collect-all cadquery --collect-all OCP --collect-all vtkmodules
     --collect-all casadi --collect-all nlopt --collect-all webview
+  EMBED_PY: "3.12.10"   # last Python 3.12 release with an official (signed) Windows embeddable package
 
 jobs:
   windows:
     if: ${{ inputs.platform == 'windows' }}
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Install dependencies
+
+      - name: Install dependencies (PyInstaller bootloader compiled from source)
+        shell: pwsh
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          python -m pip install --upgrade pip wheel setuptools
+          pip install cadquery==2.8.0 "pywebview>=5.0"
+          $env:PYINSTALLER_COMPILE_BOOTLOADER = "1"
+          pip install --no-binary pyinstaller "pyinstaller>=6.10"
+          python -c "import PyInstaller, os; b=os.path.join(os.path.dirname(PyInstaller.__file__),'bootloader','Windows-64bit-intel'); print('bootloaders:', os.listdir(b))"
+
       - name: Self-test in plain Python
         run: python app.py --selftest --out st_py; Get-Content st_py\selftest.log
-      - name: Build with PyInstaller
-        run: pyinstaller ${{ env.PYI_OPTS }} app.py
-      - name: Self-test the packaged exe
+
+      # ------------------------------------------------------------------ package A: exe
+      - name: "A: build exe"
+        run: pyinstaller ${{ env.PYI_COMMON }} --icon assets/ScrewGen.ico --version-file assets/version_info.txt app.py
+      - name: "A: self-test the packaged exe"
         shell: pwsh
         run: |
           $p = Start-Process -FilePath "dist\ScrewGen\ScrewGen.exe" -ArgumentList "--selftest","--out","$env:RUNNER_TEMP\st" -Wait -PassThru
@@ -47,12 +59,55 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "packaged selftest failed (exit $($p.ExitCode))" }
           Remove-Item dist\ScrewGen\screwgen.log -ErrorAction SilentlyContinue
           Copy-Item "dist_docs\README_Windows.txt" dist\ScrewGen\
-          $size = (Get-ChildItem dist\ScrewGen -Recurse | Measure-Object Length -Sum).Sum / 1MB
-          "Package size: {0:N0} MB" -f $size
+          (Get-Item dist\ScrewGen\ScrewGen.exe).VersionInfo | Format-List ProductName,FileDescription,FileVersion
+          "exe SHA256: " + (Get-FileHash dist\ScrewGen\ScrewGen.exe).Hash
       - uses: actions/upload-artifact@v6
         with:
-          name: ScrewGen-windows
-          path: dist/   # the zip contains the ScrewGen/ folder
+          name: ScrewGen-windows-exe
+          path: dist/
+
+      # ------------------------------------------------------------------ package B: portable (signed Python)
+      - name: "B: build portable package"
+        shell: pwsh
+        run: |
+          $root = "portable\ScrewGen"
+          New-Item -ItemType Directory -Force "$root\runtime", "$root\app" | Out-Null
+          $v = "${{ env.EMBED_PY }}"
+          $ok = $false
+          foreach ($n in @("python-$v-embed-amd64.zip", "python-$v-embeddable-amd64.zip")) {
+            try { Invoke-WebRequest "https://www.python.org/ftp/python/$v/$n" -OutFile embed.zip; $ok = $true; break } catch { "not found: $n" }
+          }
+          if (-not $ok) { throw "could not download the Python $v embeddable package" }
+          Expand-Archive embed.zip -DestinationPath "$root\runtime"
+          $pth = Get-ChildItem "$root\runtime\python*._pth" | Select-Object -First 1
+          (Get-Content $pth) -replace '^#\s*import site', 'import site' | Set-Content $pth -Encoding ascii
+          Add-Content $pth "Lib\site-packages" -Encoding ascii
+          Add-Content $pth "..\app" -Encoding ascii
+          Get-Content $pth
+          python -m pip install --target "$root\runtime\Lib\site-packages" cadquery==2.8.0 "pywebview>=5.0"
+          Copy-Item app.py "$root\app\"
+          Copy-Item -Recurse screwgen, web "$root\app\"
+          Get-ChildItem "$root\app" -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
+          Copy-Item dist_docs\README_Windows_portable.txt "$root\README.txt"
+          Set-Content "$root\ScrewGen.bat" -Encoding ascii -Value @('@echo off', 'start "" "%~dp0runtime\pythonw.exe" "%~dp0app\app.py"')
+          "pythonw.exe signature:"
+          Get-AuthenticodeSignature "$root\runtime\pythonw.exe" | Format-List Status, @{n='Signer';e={$_.SignerCertificate.Subject}}
+      - name: "B: self-test the portable package"
+        shell: pwsh
+        run: |
+          $root = "portable\ScrewGen"
+          & "$root\runtime\python.exe" -c "import webview, clr; print('pywebview + pythonnet import OK')"
+          & "$root\runtime\python.exe" "$root\app\app.py" --selftest --out "$env:RUNNER_TEMP\stp"
+          $rc = $LASTEXITCODE
+          Get-Content "$env:RUNNER_TEMP\stp\selftest.log"
+          if ($rc -ne 0) { throw "portable selftest failed (exit $rc)" }
+          Remove-Item "$root\app\screwgen.log" -ErrorAction SilentlyContinue
+          $size = (Get-ChildItem $root -Recurse | Measure-Object Length -Sum).Sum / 1MB
+          "Portable size: {0:N0} MB" -f $size
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ScrewGen-windows-portable
+          path: portable/
 
   mac:
     if: ${{ inputs.platform == 'mac' }}
@@ -70,7 +125,7 @@ jobs:
       - name: Self-test in plain Python
         run: python app.py --selftest --out st_py && cat st_py/selftest.log
       - name: Build with PyInstaller
-        run: pyinstaller ${{ env.PYI_OPTS }} --osx-bundle-identifier tw.ll.screwgen app.py
+        run: pyinstaller ${{ env.PYI_COMMON }} --osx-bundle-identifier tw.ll.screwgen app.py
       - name: Self-test the packaged app
         run: |
           dist/ScrewGen.app/Contents/MacOS/ScrewGen --selftest --out "$RUNNER_TEMP/st"; rc=$?
