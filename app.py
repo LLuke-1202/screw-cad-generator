@@ -3,7 +3,7 @@
   ScrewGen                 normal window (pywebview)
   ScrewGen --selftest      no window: builds sample screws, exports + checks STEP, writes selftest.log
            [--out DIR]
-  python app.py --dev      browser test mode: http://127.0.0.1:8765 (development only)
+  (developers: python tools/dev_server.py  ->  browser test mode, not part of the package)
 Log: Windows -> next to the exe ; macOS -> ~/Library/Logs/ScrewGen/
 """
 import json
@@ -15,7 +15,9 @@ import threading
 import time
 import traceback
 
-APP_VERSION = "1.0.0"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # portable runtime: find screwgen/
+
+APP_VERSION = "1.0.1"
 
 
 def base_dir():
@@ -94,50 +96,11 @@ def selftest(out_dir):
     return 0 if ok else 1
 
 
-# ---------------------------------------------------------------------------- dev server (browser testing)
-def dev_server(port=8765):
-    from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
-    from screwgen.api import ScrewAPI
-    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dev_exports")
-    api = LoggedAPI(ScrewAPI(save_dialog=lambda fname: os.path.join(out, fname)))
-    os.makedirs(out, exist_ok=True)
-    web = os.path.join(base_dir(), "web")
-
-    class H(SimpleHTTPRequestHandler):
-        def __init__(self, *a, **k):
-            super().__init__(*a, directory=web, **k)
-
-        def log_message(self, *a):
-            pass
-
-        def do_POST(self):
-            name = self.path.rsplit("/", 1)[-1]
-            n = int(self.headers.get("Content-Length", 0))
-            args = json.loads(self.rfile.read(n) or b"[]")
-            if name == "ping":
-                body = b'"pong"'
-            else:
-                try:
-                    body = json.dumps(getattr(api, name)(*args)).encode()
-                except Exception as e:
-                    self.send_response(500); self.end_headers(); self.wfile.write(str(e).encode()); return
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(body)
-
-    print(f"ScrewGen dev server on http://127.0.0.1:{port}")
-    ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
-
-
 # ---------------------------------------------------------------------------- window
 def main():
     if "--selftest" in sys.argv:
         out = sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else log_dir()
         sys.exit(selftest(out))
-    if "--dev" in sys.argv:
-        dev_server()
-        return
     log.info("start %s os=%s python=%s frozen=%s", APP_VERSION, platform.platform(), platform.python_version(),
              getattr(sys, "frozen", False))
     import webview

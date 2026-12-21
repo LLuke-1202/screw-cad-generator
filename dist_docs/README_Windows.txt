@@ -1,4 +1,4 @@
-ScrewGen v1.0 - Screw CAD Generator (Windows)
+ScrewGen v1.0.1 - Screw CAD Generator (Windows)
 
 1. ScrewGen.exe and the _internal folder must stay together in this ScrewGen folder.
    Do not move ScrewGen.exe out on its own. For a desktop icon use
