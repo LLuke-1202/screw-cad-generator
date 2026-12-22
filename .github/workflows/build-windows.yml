@@ -39,7 +39,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install "${{ env.OCP_PKG }}" "pywebview>=5.0"
+          pip install "${{ env.OCP_PKG }}" "pywebview==6.2.1"
       - name: Self-test in plain Python
         run: python app.py --selftest --out st_py; Get-Content st_py\selftest.log
       - name: Build the start-up preview cache
@@ -63,7 +63,7 @@ jobs:
           Add-Content $pth "Lib\site-packages" -Encoding ascii
           Add-Content $pth "..\app" -Encoding ascii
           Get-Content $pth
-          python -m pip install --target "$root\runtime\Lib\site-packages" "${{ env.OCP_PKG }}" "pywebview>=5.0"
+          python -m pip install --target "$root\runtime\Lib\site-packages" "${{ env.OCP_PKG }}" "pywebview==6.2.1"
           Copy-Item app.py "$root\app\"
           Copy-Item -Recurse screwgen, web, assets "$root\app\"
           Get-ChildItem "$root\app" -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
@@ -76,6 +76,8 @@ jobs:
         run: |
           $root = "portable\ScrewGen"
           & "$root\runtime\python.exe" -c "import webview, clr; print('pywebview + pythonnet import OK')"
+          & "$root\runtime\python.exe" -c "import sys; sys.path.insert(0, r'$root\app'); import app; i = app.window_icon(); print('window icon:', i); sys.exit(0 if i and i.endswith('.ico') else 1)"
+          if ($LASTEXITCODE -ne 0) { throw "window icon cannot be loaded" }
           & "$root\runtime\python.exe" "$root\app\app.py" --selftest --out "$env:RUNNER_TEMP\stp"
           $rc = $LASTEXITCODE
           Get-Content "$env:RUNNER_TEMP\stp\selftest.log"
@@ -103,7 +105,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip wheel setuptools
-          pip install "${{ env.OCP_PKG }}" "pywebview>=5.0"
+          pip install "${{ env.OCP_PKG }}" "pywebview==6.2.1"
           $env:PYINSTALLER_COMPILE_BOOTLOADER = "1"
           pip install --no-binary pyinstaller "pyinstaller>=6.10"
           python -c "import PyInstaller, os; b=os.path.join(os.path.dirname(PyInstaller.__file__),'bootloader','Windows-64bit-intel'); print('bootloaders:', os.listdir(b))"
