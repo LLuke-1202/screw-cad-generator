@@ -11,13 +11,12 @@ import logging
 import os
 import platform
 import sys
-import threading
 import time
 import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # portable runtime: find screwgen/
 
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.3"
 
 
 def base_dir():
@@ -51,7 +50,8 @@ class LoggedAPI:
         t = time.time()
         try:
             r = getattr(self._api, name)(*a)
-            log.info("%s %.2fs", name, time.time() - t)
+            if name not in ("build", "export", "kernel_status", "evaluate", "defaults", "catalog"):
+                log.info("%s %.2fs", name, time.time() - t)   # build / export / kernel log their own details
             return r
         except Exception:
             log.error("%s FAILED\n%s", name, traceback.format_exc())
@@ -87,6 +87,12 @@ def selftest(out_dir):
             lines.append(f"{info['name']}: ok={r['ok']} gap={max(rep.get('gap_edge', 9), rep.get('gap_vertex', 9)):.1e} "
                          f"solids={rep.get('solids')} {time.time() - t:.2f}s")
             ok = ok and r["ok"]
+        info = api.defaults(dict(size="M4", drive="torx"))
+        t = time.time(); api.build(info["params"]); t1 = time.time() - t
+        info2 = api.defaults(dict(size="M4", drive="phillips"))
+        t = time.time(); r2 = api.build(info2["params"]); t2 = time.time() - t
+        lines.append(f"drive change re-uses thread: full {t1:.2f}s -> drive only {t2:.2f}s ok={r2['ok']}")
+        ok = ok and r2["ok"]
     except Exception:
         lines.append(traceback.format_exc())
         ok = False
@@ -97,12 +103,51 @@ def selftest(out_dir):
 
 
 # ---------------------------------------------------------------------------- window
+def icon_path(ext="ico"):
+    p = os.path.join(base_dir(), "assets", "ScrewGen." + ext)
+    return p if os.path.isfile(p) else None
+
+
+def win_taskbar_identity():
+    """Give the process its own taskbar identity, so Windows groups and shows ScrewGen's icon instead of
+    python's (portable package runs on pythonw.exe). Must be called before any window exists."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("WNC.ScrewGen")
+    except Exception:
+        log.exception("AppUserModelID not set")
+
+
+def win_set_icon(window):
+    """Replace the WinForms window icon (pywebview copies it from the running exe = python's icon)."""
+    path = icon_path("ico")
+    if sys.platform != "win32" or not path:
+        return
+    try:
+        import clr  # noqa: F401  (pythonnet, already loaded by pywebview's WinForms backend)
+        from System import Func, Type
+        from System.Drawing import Icon
+        form = window.native
+        def _apply():
+            form.Icon = Icon(path)
+        if form.InvokeRequired:
+            form.Invoke(Func[Type](lambda: (_apply(), None)[1]))
+        else:
+            _apply()
+        log.info("window icon set: %s", path)
+    except Exception:
+        log.exception("window icon not set")
+
+
 def main():
     if "--selftest" in sys.argv:
         out = sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else log_dir()
         sys.exit(selftest(out))
     log.info("start %s os=%s python=%s frozen=%s", APP_VERSION, platform.platform(), platform.python_version(),
              getattr(sys, "frozen", False))
+    win_taskbar_identity()
     import webview
     from screwgen.api import ScrewAPI
     holder = {}
@@ -116,10 +161,11 @@ def main():
         return res if isinstance(res, str) else res[0]
 
     core = ScrewAPI(save_dialog=save_dialog)
-    threading.Thread(target=core.kernel_status, name="warmup", daemon=True).start()  # load OCCT in background
     holder["win"] = webview.create_window("ScrewGen — Screw CAD Generator", os.path.join(base_dir(), "web", "index.html"),
                                           js_api=LoggedAPI(core), width=1480, height=940, min_size=(1100, 700))
-    webview.start(http_server=True)
+    holder["win"].events.shown += lambda: win_set_icon(holder["win"])
+    # the page loads the CAD kernel itself (kernel_status) right after showing the bundled default model
+    webview.start(http_server=True, icon=icon_path("png"))  # icon= is used by GTK/Qt; Windows uses win_set_icon
     log.info("window closed")
 
 

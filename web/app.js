@@ -21,7 +21,7 @@ async function call(m, ...a) {
 const LEN_KEYS = new Set(["d", "d3", "pitch", "crest", "L", "b", "shank_d", "dk", "k", "r", "e", "s", "t", "slot_n", "pin_d", "tip_len", "tip_d"]);
 let CAT = null, P = null, INFO = null, built = false, advOpen = false, userL = false;
 const sel = { system: "metric", ttype: "machine", size: "M3", series: "coarse", head: "rounded", preset: "pan", drive: "phillips",
-  drive_size: null, tip: null, L: null, left: false, pn: "", threading: "full", custom_pitch: null, angle: null };
+  drive_size: null, tip: null, L: null, left: false, pn: "", threading: "full", custom_pitch: null, angle: null, nylok: false };
 const DEF_SIZE = { metric: { machine: "M3", sheet_metal: "ST3.5", pt: "K30", delta_pt: "30" }, inch: { machine: "#6", sheet_metal: "#6" } };
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -49,21 +49,28 @@ const ICON = {
   phillips: '<circle cx="20" cy="20" r="15"/><path class="fill" fill-opacity=".35" d="M17,9 H23 V17 H31 V23 H23 V31 H17 V23 H9 V17 H17 Z"/>',
   jis: '<circle cx="20" cy="20" r="15"/><path class="fill" fill-opacity=".35" d="M18,10 H22 V18 H30 V22 H22 V30 H18 V22 H10 V18 H18 Z"/><circle class="fill" cx="29" cy="11" r="1.6"/>',
   slot: '<circle cx="20" cy="20" r="15"/><rect class="fill" fill-opacity=".35" x="6" y="17.5" width="28" height="5"/>',
-  torx: '<circle cx="20" cy="20" r="15"/><path class="fill" fill-opacity=".35" d="M20,8 Q23,14 28,13 Q25,18 28,22 Q23,22 20,28 Q17,22 12,22 Q15,18 12,13 Q17,14 20,8 Z"/>',
-  tamper_torx: '<circle cx="20" cy="20" r="15"/><path class="fill" fill-opacity=".35" d="M20,8 Q23,14 28,13 Q25,18 28,22 Q23,22 20,28 Q17,22 12,22 Q15,18 12,13 Q17,14 20,8 Z"/><circle class="fill" cx="20" cy="18" r="2.4"/>',
+  torx: '<circle cx="20" cy="20" r="15"/><path class="fill" fill-opacity=".35" d="M20.00,8.50 Q21.62,17.19 29.96,14.25 Q23.24,20.00 29.96,25.75 Q21.62,22.81 20.00,31.50 Q18.38,22.81 10.04,25.75 Q16.76,20.00 10.04,14.25 Q18.38,17.19 20.00,8.50 Z"/>',
+  tamper_torx: '<circle cx="20" cy="20" r="15"/><path class="fill" fill-opacity=".35" d="M20.00,8.50 Q21.62,17.19 29.96,14.25 Q23.24,20.00 29.96,25.75 Q21.62,22.81 20.00,31.50 Q18.38,22.81 10.04,25.75 Q16.76,20.00 10.04,14.25 Q18.38,17.19 20.00,8.50 Z"/><circle cx="20" cy="20" r="2.6" fill="var(--panel)" stroke-width="1.4"/>',
   t_flat: '<path d="M12,4 V28 L16,34 H24 L28,28 V4"/>',
   t_blunt: '<path d="M12,4 V24 L17,34 H23 L28,24 V4"/>',
   t_pointed: '<path d="M12,4 V20 L20,37 L28,20 V4"/>',
 };
 const svgIcon = k => `<svg viewBox="0 0 40 40" fill="none" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>`;
-function lenFig(flat, on, cap) {
+function lenFig(flat, on, cap, partial) {
   const head = flat ? '<path d="M18,14 H62 L48,28 H32 Z"/>' : '<path d="M22,28 V20 Q22,14 28,14 H52 Q58,14 58,20 V28 Z"/>';
   const top = flat ? 14 : 28, x0 = flat ? 62 : 48;
+  const showB = on && partial, bTop = 62;
+  let thr = "";   // thread hatching: whole shank, or only the lower part (partially threaded)
+  for (let y = showB ? bTop + 3 : 32; y < 99; y += 5) thr += `M32,${y + 2.5} L48,${y}`;
+  const bDim = showB ? `<g stroke="var(--accent)" stroke-width="1.4"><line x1="12" y1="${bTop}" x2="12" y2="104"/><line x1="8" y1="${bTop}" x2="32" y2="${bTop}" stroke-dasharray="3 2"/><line x1="8" y1="104" x2="32" y2="104" stroke-dasharray="3 2"/></g>
+    <path d="M12,${bTop} l-3,6 h6 Z M12,104 l-3,-6 h6 Z" fill="var(--accent)" stroke="none"/>
+    <text x="0" y="${(bTop + 104) / 2 + 4}" fill="var(--accText)" stroke="none" font-family="JetBrains Mono" font-size="11">b</text>` : "";
   return `<figure class="lenfig ${on ? "on" : ""}"><svg width="92" height="112" viewBox="0 0 96 116" role="img" aria-label="${esc(cap)}">
   <g fill="none" stroke-width="1.6" stroke-linejoin="round">${head}<path d="M32,28 V98 L35,104 H45 L48,98 V28"/></g>
+  <path d="${thr}" fill="none" stroke-width="1" opacity=".7"/>
   <g stroke="var(--accent)" stroke-width="1.4"><line x1="74" y1="${top}" x2="74" y2="104"/><line x1="${x0}" y1="${top}" x2="80" y2="${top}" stroke-dasharray="3 2"/><line x1="48" y1="104" x2="80" y2="104" stroke-dasharray="3 2"/></g>
   <path d="M74,${top} l-3,6 h6 Z M74,104 l-3,-6 h6 Z" fill="var(--accent)" stroke="none"/>
-  <text x="80" y="${(top + 104) / 2 + 4}" fill="var(--accText)" stroke="none" font-family="JetBrains Mono" font-size="11">L</text></svg>
+  <text x="80" y="${(top + 104) / 2 + 4}" fill="var(--accText)" stroke="none" font-family="JetBrains Mono" font-size="11">L</text>${bDim}</svg>
   <figcaption>${esc(cap)}</figcaption></figure>`;
 }
 
@@ -116,11 +123,13 @@ function renderParams() {
     <div class="mt"><span class="lbl">Thread pitch</span><div class="chips">${pitchChips}</div></div>
     ${P.series === "custom" ? `<div class="mt">${field("pitch", "Custom pitch P")}</div>` : ""}
     <div class="mt"><span class="lbl">Thread direction</span><div class="chips">${chip("left:false", "Right hand", !P.left)}${chip("left:true", "Left hand", P.left)}</div></div>
+    ${tt === "machine" ? `<label class="check mt"><input type="checkbox" id="nylok" ${P.nylok ? "checked" : ""}/><span>Nylok anti-loosening patch</span><small>Adds “Nylok” to the file name only — not modelled</small></label>` : ""}
   </div>
   <div class="panel">${sec("02", "LENGTH")}
     <div class="grid2">${field("L", "Length L")}${selectBox("s_thr", "Threading", [{ v: "full", t: "Fully threaded" }, { v: "partial", t: "Partially threaded" }], P.threading, 'data-selkey="threading"')}
     ${P.threading === "partial" ? field("b", "Thread length b") + field("shank_d", "Shank dia.") : ""}</div>
-    <div class="lenfigs">${lenFig(false, P.head !== "flat", "Rounded / Socket / Hex: from under head")}${lenFig(true, P.head === "flat", "Flat: includes head")}</div>
+    ${P.threading === "partial" ? '<p class="hint">b = thread length, measured from the tip</p>' : ""}
+    <div class="lenfigs">${lenFig(false, P.head !== "flat", "Rounded / Socket / Hex: from under head", P.threading === "partial")}${lenFig(true, P.head === "flat", "Flat: includes head", P.threading === "partial")}</div>
   </div>
   <div class="panel">${sec("03", "HEAD")}
     <div class="tiles" style="grid-template-columns:repeat(4,minmax(0,1fr))">${["flat", "rounded", "socket", "hex"].map(h => tile(`head:${h}`, h, L("head", h), P.head === h)).join("")}</div>
@@ -153,7 +162,7 @@ function renderSide(keepResult) {
   const em = INFO.errors || [];
   const headTxt = P.head === "rounded" ? `Rounded ${L("preset", P.preset).split(" ")[0]}` : P.head === "flat" ? `Flat ${P.angle}°` : L("head", P.head);
   const drvTxt = P.drive === "none" ? "No drive" : `${L("drive", P.drive)}${P.drive_size ? " " + P.drive_size : ""}`;
-  const desc = [L("ttype", P.ttype), headTxt, drvTxt, P.left ? "LH" : "RH", P.threading === "full" ? "Fully threaded" : "Partially threaded", L("tip", P.tip) + " tip"].join(" · ");
+  const desc = [L("ttype", P.ttype), headTxt, drvTxt, P.left ? "LH" : "RH", P.threading === "full" ? "Fully threaded" : "Partially threaded", L("tip", P.tip) + " tip"].concat(P.nylok ? ["Nylok"] : []).join(" · ");
   const full = Math.max(0, INFO.thread_len - P.tip_len);
   const prev = keepResult ? ($("#result")?.outerHTML || "") : "";
   $("#side").innerHTML = `
@@ -228,6 +237,7 @@ $("#params").addEventListener("click", e => {
 });
 $("#params").addEventListener("change", e => {
   const t = e.target;
+  if (t.id === "nylok") { setSel({ nylok: t.checked }); return; }
   if (t.dataset.selkey) setSel({ [t.dataset.selkey]: t.value });
   else if (t.dataset.valkey) { const p = { ...P, [t.dataset.valkey]: parseFloat(t.value) }; sel.angle = parseFloat(t.value); call("evaluate", p).then(apply); }
   else if (t.dataset.key && !t.readOnly) setVal(t.dataset.key, t.value);
@@ -306,9 +316,13 @@ function showMesh(res) {
   const first = !mesh;
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); }
   if (edges) { scene.remove(edges); edges.geometry.dispose(); }
-  edges = new THREE.LineSegments(new THREE.EdgesGeometry(g, 30), new THREE.LineBasicMaterial({ color: 0x15161a }));
-  edges.layers.set(1); scene.add(edges);   // outlines only in the top-view inset
-  mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: document.body.dataset.theme === "night" ? 0xb8bcc4 : 0x9aa0a8, metalness: 0.45, roughness: 0.38 }));
+  // the model's real B-rep edges (from the CAD kernel), drawn as black solid lines like a CAD program
+  const eg = new THREE.BufferGeometry();
+  eg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(b64(res.edges || "")), 3));
+  edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x000000 }));
+  scene.add(edges);
+  mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: document.body.dataset.theme === "night" ? 0xb8bcc4 : 0x9aa0a8, metalness: 0.45, roughness: 0.38,
+    polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));   // keeps the lines on top of the surface
   scene.add(mesh); bbox = g.boundingBox;
   if (first) setView("iso");
 }
@@ -344,7 +358,7 @@ function updateHud() {
   if (mesh) mesh.visible = !errs.length;
   if (edges) edges.visible = !errs.length;
   const headD = P.head === "hex" ? `s ${fmt(P.s, "s")}` : `dk ${fmt(P.dk, "dk")}`;
-  $("#hud").innerHTML = `<span class="dim">${headD} · k ${fmt(INFO.head_k, "k")} · L ${fmt(P.L, "L")} ${unit()}</span><span id="hudStat">${$("#hudStat")?.textContent || ""}</span>`;
+  $("#hud").innerHTML = `<span class="dim">${headD} · k ${fmt(INFO.head_k, "k")} · L ${fmt(P.L, "L")} ${unit()}</span>`;
 }
 function scheduleBuild() {
   if (INFO.errors?.length) { built = false; return; }
@@ -366,7 +380,7 @@ async function doBuild(k) {
     return;
   }
   showMesh(res); lastKey = k; built = true;
-  $("#hudStat").textContent = `${res.ntri.toLocaleString()} faces · built in ${res.build_s.toFixed(1)} s`;
+  document.body.dataset.builds = String((+document.body.dataset.builds || 0) + 1);
   const eb = $("#exportBtn"); if (eb) eb.disabled = !!(INFO.errors && INFO.errors.length);
 }
 
@@ -378,6 +392,9 @@ async function doBuild(k) {
     await detectBridge();
     CAT = await call("catalog");
     apply(await call("defaults", sel));
+    // show the default model first (bundled preview, no CAD kernel needed), then load the kernel
+    if (!INFO.errors?.length) { clearTimeout(buildTimer); await doBuild(paramKey(P)); }
+    $("#kstat").textContent = "Loading CAD kernel…";
     const k = await call("kernel_status");
     $("#kdot").className = "dot " + (k.ok ? "ok" : "bad");
     $("#kstat").textContent = k.ok ? `CAD kernel ready ${k.seconds.toFixed(1)} s` : "CAD kernel failed to load — see screwgen.log";

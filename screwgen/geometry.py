@@ -1,37 +1,30 @@
-"""Builds the screw solid (bearing face at z = 0, head up, shank down to z = -Ls). mm."""
+"""Builds the screw solid (bearing face at z = 0, head up, shank down to z = -Ls). mm. Pure OCP (no CadQuery)."""
 import math
-import cadquery as cq
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing, BRepBuilderAPI_MakeSolid
-from OCP.TopoDS import TopoDS
-from OCP.ShapeFix import ShapeFix_Solid
 from . import model as M
+from . import occ as O
 from . import spec_data as S
-
-V = cq.Vector
-
-
-def _revolve(pts):
-    """Closed (r, z) polyline revolved about Z."""
-    return cq.Workplane("XZ").polyline(pts).close().revolve(360, (0, 0, 0), (0, 1, 0)).val()
 
 
 # --------------------------------------------------------------------- thread
 def thread_band(r_in, r_out, pitch, base, crest, z0, turns, left=False):
     """Closed helical tooth solid, built one turn at a time (robust, fast booleans)."""
     prof = [(r_in, 0.0), (r_in, base), (r_out, base / 2 + crest / 2), (r_out, base / 2 - crest / 2)]
-    hel = [cq.Wire.makeHelix(pitch, pitch, r, center=V(0, 0, dz), lefthand=left).Edges()[0] for r, dz in prof]
-    seg = [cq.Face.makeRuledSurface(hel[i], hel[(i + 1) % 4]) for i in range(4)]
-    faces = [f.translate(V(0, 0, z0 + n * pitch)) for n in range(turns) for f in seg]
-    for pts in ([h.startPoint() + V(0, 0, z0) for h in hel],
-                [h.endPoint() + V(0, 0, z0 + (turns - 1) * pitch) for h in hel]):
-        faces.append(cq.Face.makeFromWires(cq.Wire.makePolygon(pts, close=True)))
-    sew = BRepBuilderAPI_Sewing(1e-6)
-    for f in faces:
-        sew.Add(f.wrapped)
-    sew.Perform()
-    fix = ShapeFix_Solid(BRepBuilderAPI_MakeSolid(TopoDS.Shell_s(sew.SewedShape())).Solid())
-    fix.Perform()
-    return cq.Solid(fix.Solid())
+    hel = [O.helix_edge(pitch, pitch, r, dz, left) for r, dz in prof]
+    seg = [O.ruled_face(hel[i], hel[(i + 1) % 4]) for i in range(4)]
+    faces = [O.translated(f, z0 + n * pitch) for n in range(turns) for f in seg]
+    ends = [O.edge_ends(h) for h in hel]
+    faces.append(O.polygon_face([O.pnt(s.X(), s.Y(), s.Z() + z0) for s, _ in ends]))
+    faces.append(O.polygon_face([O.pnt(e.X(), e.Y(), e.Z() + z0 + (turns - 1) * pitch) for _, e in ends]))
+    return O.sew_solid(faces)
+
+
+def body_key(p):
+    """Everything the threaded body (thread + shank) depends on. Equal keys -> identical body, so changing only
+    the head or the drive can reuse it."""
+    Ls, Lt = M.shank_length(p), M.thread_length(p)
+    return (round(p["d"], 9), round(p["d3"], 9), round(p["pitch"], 9), round(Ls, 9), round(Lt, 9),
+            tuple(round(v, 9) for v in M.tooth(p)), round(p["crest"], 9), bool(p["left"]),
+            round(p["tip_d"], 9), round(p["tip_len"], 9), round(p["shank_d"], 9) if Lt < Ls - 1e-9 else None)
 
 
 def threaded_body(p):
@@ -42,7 +35,7 @@ def threaded_body(p):
     r_out, r_core = d / 2, d3 / 2
     turns = int(math.ceil((z_top - z_bot) / P)) + 3
     band = thread_band(r_core - ov, r_out, P, base, p["crest"], z_bot - 1.5 * P, turns, p["left"])
-    core = cq.Solid.makeCylinder(r_core, z_top - z_bot, V(0, 0, z_bot))
+    core = O.cylinder(r_core, z_top - z_bot, z_bot)
     # envelope: tip cone / chamfer + straight part, slightly larger than the crest (no coincident faces)
     R = r_out * 1.02 + 0.01
     rt, tl = p["tip_d"] / 2, p["tip_len"]
@@ -50,8 +43,17 @@ def threaded_body(p):
     pts = ([(0, z_bot)] if rt > 1e-4 else []) + [(rt, z_bot), (R, z_bot + slope * (R - rt)), (R, z_top), (0, z_top)]
     if rt <= 1e-4:
         pts[0] = (0, z_bot)
-    env = _revolve(pts)
-    return band.fuse(core).intersect(env)
+    env = O.revolve_profile(pts)
+    return O.common(O.fuse(band, core), env)
+
+
+def body(p):
+    """Threaded body plus the unthreaded shank / neck up to the head."""
+    b = threaded_body(p)
+    z_top = -M.shank_length(p) + M.thread_length(p)
+    if z_top < -1e-9:
+        b = O.fuse(b, O.cylinder(p["shank_d"] / 2, -z_top, z_top))
+    return b
 
 
 # --------------------------------------------------------------------- heads
@@ -59,24 +61,25 @@ def head_solid(p):
     h = p["head"]
     if h in ("rounded", "socket"):
         R, k, r = p["dk"] / 2, p["k"], p["r"]
-        wp = cq.Workplane("XZ").moveTo(0, 0).lineTo(R, 0)
+        seg = [("line", (0, 0)), ("line", (R, 0))]
         if r > 1e-4:
             c = math.cos(math.pi / 4)
-            wp = wp.lineTo(R, k - r).threePointArc((R - r + r * c, k - r + r * c), (R - r, k))
+            seg += [("line", (R, k - r)), ("arc", (R - r + r * c, k - r + r * c), (R - r, k))]
         else:
-            wp = wp.lineTo(R, k)
-        return wp.lineTo(0, k).close().revolve(360, (0, 0, 0), (0, 1, 0)).val()
+            seg += [("line", (R, k))]
+        seg += [("line", (0, k))]
+        return O.revolve_z(O.xz_face(seg))
     if h == "flat":
         k = M.flat_k(p)
         hc = k - p["e"]
-        return _revolve([(0, 0), (p["d"] / 2, 0), (p["dk"] / 2, hc), (p["dk"] / 2, k), (0, k)])
+        return O.revolve_profile([(0, 0), (p["d"] / 2, 0), (p["dk"] / 2, hc), (p["dk"] / 2, k), (0, k)])
     if h == "hex":
         s, k = p["s"], p["k"]
         corner = s / math.cos(math.radians(30))
-        prism = cq.Workplane("XY").polygon(6, corner).extrude(k).val()
+        prism = O.extrude_z(O.polygon_face(O.regular_polygon(6, corner)), k)
         rb, rw = corner / 2 + 0.05, 0.95 * s / 2
-        cham = _revolve([(0, 0), (rb, 0), (rb, k - (rb - rw) * math.tan(math.radians(30))), (rw, k), (0, k)])
-        return prism.intersect(cham)
+        cham = O.revolve_profile([(0, 0), (rb, 0), (rb, k - (rb - rw) * math.tan(math.radians(30))), (rw, k), (0, k)])
+        return O.common(prism, cham)
     raise ValueError(h)
 
 
@@ -88,11 +91,7 @@ def _cone_profile(z_apex, half_angle, z_from, z_to):
     if zf > z_apex + 1e-6:
         pts.append(((zf - z_apex) * ta, zf))
     pts += [((z_to - z_apex) * ta, z_to), (0, z_to)]
-    return _revolve(pts)
-
-
-def _box(x, y, z0, z1):
-    return cq.Solid.makeBox(x, y, z1 - z0, V(-x / 2, -y / 2, z0))
+    return O.revolve_profile(pts)
 
 
 def _torx_prism(A, B, z0, z1):
@@ -114,20 +113,19 @@ def _torx_prism(A, B, z0, z1):
             c2 = (d2 * math.cos(b), d2 * math.sin(b))
             L = math.hypot(c2[0] - c1[0], c2[1] - c1[1])
             tp = (c1[0] + ri * (c2[0] - c1[0]) / L, c1[1] + ri * (c2[1] - c1[1]) / L)
-            pts.append(tp) if sgn == -1 else None
             if sgn == -1:
-                pts.append(c1)
+                pts += [tp, c1]
             else:
                 pts.append(tp)
     h = z1 - z0
-    core = cq.Workplane("XY").workplane(offset=z0).polyline(pts).close().extrude(h).val()
+    core = O.extrude_z(O.polygon_face([O.pnt(x, y, z0) for x, y in pts]), h)
     for i in range(6):
         a = math.radians(60 * i)
-        core = core.fuse(cq.Solid.makeCylinder(ri, h, V(dl * math.cos(a), dl * math.sin(a), z0)))
+        core = O.fuse(core, O.cylinder(ri, h, z0, dl * math.cos(a), dl * math.sin(a)))
     for i in range(6):
         b = math.radians(60 * i + 30)
-        core = core.cut(cq.Solid.makeCylinder(re, h, V(d2 * math.cos(b), d2 * math.sin(b), z0)))
-    return core.clean()
+        core = O.cut(core, O.cylinder(re, h, z0, d2 * math.cos(b), d2 * math.sin(b)))
+    return O.clean(core)
 
 
 def drive_cutter(p):
@@ -141,38 +139,40 @@ def drive_cutter(p):
         s = S.hex_mm(p["drive_size"])
         Rc = s / math.cos(math.radians(30)) / 2
         hc = Rc / math.tan(math.radians(59))
-        prism = cq.Workplane("XY").workplane(offset=zb - hc).polygon(6, 2 * Rc).extrude(top - zb + hc).val()
-        return prism.intersect(_revolve([(0, zb - hc), (Rc, zb), (Rc, top), (0, top)]))
+        prism = O.extrude_z(O.polygon_face(O.regular_polygon(6, 2 * Rc, zb - hc)), top - zb + hc)
+        return O.common(prism, O.revolve_profile([(0, zb - hc), (Rc, zb), (Rc, top), (0, top)]))
     if drv in ("phillips", "jis"):
         m, b, _ = (S.PH if drv == "phillips" else S.JIS)[p["drive_size"]]
         wing_a, ctr_a, ctr_r = (26.5, 46.0, 0.30 * m) if drv == "phillips" else (28.0, 46.0, 0.27 * m)
         apex = k - (m / 2) / math.tan(math.radians(wing_a))
-        wings = _box(m + 4, b, zb, top).fuse(_box(b, m + 4, zb, top))
-        wings = wings.intersect(_cone_profile(apex, wing_a, zb, top))
+        wings = O.fuse(O.box(m + 4, b, zb, top), O.box(b, m + 4, zb, top))
+        wings = O.common(wings, _cone_profile(apex, wing_a, zb, top))
         center = _cone_profile(k - ctr_r / math.tan(math.radians(ctr_a)), ctr_a, zb, top)
-        return wings.fuse(center).clean()
+        return O.clean(O.fuse(wings, center))
     if drv == "slot":
-        return _box(p["slot_n"], M.head_outer(p) + 4, zb, top)
+        return O.box(p["slot_n"], M.head_outer(p) + 4, zb, top)
     if drv in ("torx", "tamper_torx"):
         A, B = S.TORX[p["drive_size"]]
         prism = _torx_prism(A, B, zb, top)
         if drv == "tamper_torx":
             pin_top = k - 0.1 * t
-            prism = prism.cut(cq.Solid.makeCylinder(p["pin_d"] / 2, pin_top - zb + 1, V(0, 0, zb - 1)))
+            prism = O.cut(prism, O.cylinder(p["pin_d"] / 2, pin_top - zb + 1, zb - 1))
         return prism
     raise ValueError(drv)
 
 
+def head(p):
+    h = head_solid(p)
+    c = drive_cutter(p)
+    return h if c is None else O.cut(h, c)
+
+
 # --------------------------------------------------------------------- assembly
+def assemble(body_shape, head_shape):
+    shape = O.clean(O.fuse(body_shape, head_shape))
+    sol = O.solids(shape)
+    return sol[0] if len(sol) == 1 else shape
+
+
 def build(p):
-    body = threaded_body(p)
-    z_top = -M.shank_length(p) + M.thread_length(p)
-    if z_top < -1e-9:  # unthreaded shank / neck up to the head
-        body = body.fuse(cq.Solid.makeCylinder(p["shank_d"] / 2, -z_top, V(0, 0, z_top)))
-    head = head_solid(p)
-    cut = drive_cutter(p)
-    if cut is not None:
-        head = head.cut(cut)
-    shape = body.fuse(head).clean()
-    solids = shape.Solids()
-    return solids[0] if len(solids) == 1 else shape
+    return assemble(body(p), head(p))

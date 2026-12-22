@@ -1,5 +1,6 @@
 """Developer tool (NOT packaged): run the UI in a normal browser at http://127.0.0.1:8765."""
-import json, os, sys
+import json, logging, os, sys
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)

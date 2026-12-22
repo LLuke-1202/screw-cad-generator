@@ -65,4 +65,6 @@ def clean_pn(pn):
 def base_name(p):
     parts = ([clean_pn(p.get("pn"))] if clean_pn(p.get("pn")) else []) + [
         "Screw", S.TYPE_TOKEN[p["ttype"]], size_token(p), head_token(p), drive_token(p)]
+    if p.get("nylok") and p["ttype"] == "machine":
+        parts.append("Nylok")  # anti-loosening patch: name only, not modelled
     return "_".join(parts)

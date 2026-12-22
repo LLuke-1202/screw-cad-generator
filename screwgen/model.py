@@ -82,7 +82,7 @@ def tip_defaults(p):
 
 def defaults(system="metric", ttype="machine", size=None, series="coarse", head="rounded", preset="pan",
              drive="phillips", drive_size=None, tip=None, L=None, left=False, pn="", custom_pitch=None,
-             threading="full", angle=None):
+             threading="full", angle=None, nylok=False):
     if size not in S.sizes(system, ttype):
         size = S.sizes(system, ttype)[0]
     if ttype != "machine":
@@ -95,7 +95,8 @@ def defaults(system="metric", ttype="machine", size=None, series="coarse", head=
         tb.update(pitch=cp, d3=tb["d"] - 1.22687 * cp, crest=cp / 8)
     p = dict(system=system, ttype=ttype, size=size, series=series if ttype == "machine" else "coarse",
              d=tb["d"], d3=tb["d3"], pitch=tb["pitch"], flank=tb["flank"], crest=max(tb["crest"], MIN_FLAT),
-             left=left, head=head, preset=preset, drive=drive, drive_size=drive_size, pn=pn)
+             left=left, head=head, preset=preset, drive=drive, drive_size=drive_size, pn=pn,
+             nylok=bool(nylok) and ttype == "machine")
     p["L"] = float(L) if L else default_length(p["d"], system)
     p["threading"], p["b"] = threading, None
     p["shank_d"] = round(pitch_dia(p), 4)

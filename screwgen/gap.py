@@ -12,7 +12,7 @@ def measured_gap(shape, n=60):
     """Max distance between each edge's 3D curve and its trace on every adjacent face (sampled),
     plus max vertex-to-edge-end distance. This is what a receiving CAD sees as a gap."""
     m = TopTools_IndexedDataMapOfShapeListOfShape()
-    TopExp.MapShapesAndAncestors_s(shape.wrapped, TopAbs_EDGE, TopAbs_FACE, m)
+    TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, m)
     worst_e = 0.0; worst_v = 0.0
     for i in range(1, m.Extent() + 1):
         e = TopoDS.Edge_s(m.FindKey(i))
