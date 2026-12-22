@@ -11,12 +11,13 @@ import logging
 import os
 import platform
 import sys
+import threading
 import time
 import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # portable runtime: find screwgen/
 
-APP_VERSION = "1.0.3"
+APP_VERSION = "1.0.4"
 
 
 def base_dir():
@@ -120,25 +121,30 @@ def win_taskbar_identity():
         log.exception("AppUserModelID not set")
 
 
-def win_set_icon(window):
-    """Replace the WinForms window icon (pywebview copies it from the running exe = python's icon)."""
+def window_icon():
+    """Icon file for the window. Windows (pywebview 6 WinForms) needs an .ico and loads it as a .NET Icon; an
+    unusable file there crashes the window thread before it opens (v1.0.3 bug), so it is test-loaded here first,
+    where an error can be caught. Mac / Linux use the PNG."""
+    if sys.platform != "win32":
+        return icon_path("png")
     path = icon_path("ico")
-    if sys.platform != "win32" or not path:
-        return
+    if not path:
+        return None
     try:
-        import clr  # noqa: F401  (pythonnet, already loaded by pywebview's WinForms backend)
-        from System import Func, Type
+        import clr  # noqa: F401  (pythonnet, the same runtime pywebview uses)
         from System.Drawing import Icon
-        form = window.native
-        def _apply():
-            form.Icon = Icon(path)
-        if form.InvokeRequired:
-            form.Invoke(Func[Type](lambda: (_apply(), None)[1]))
-        else:
-            _apply()
-        log.info("window icon set: %s", path)
+        Icon(path).Dispose()
+        return path
     except Exception:
-        log.exception("window icon not set")
+        log.exception("window icon unusable, default icon used: %s", path)
+        return None
+
+
+def log_uncaught():
+    """Send any uncaught Python error (main or other threads) to screwgen.log - the program has no console."""
+    sys.excepthook = lambda t, v, tb: log.error("UNCAUGHT", exc_info=(t, v, tb))
+    threading.excepthook = lambda a: log.error("UNCAUGHT in thread %s", a.thread and a.thread.name,
+                                               exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
 
 
 def main():
@@ -147,6 +153,7 @@ def main():
         sys.exit(selftest(out))
     log.info("start %s os=%s python=%s frozen=%s", APP_VERSION, platform.platform(), platform.python_version(),
              getattr(sys, "frozen", False))
+    log_uncaught()
     win_taskbar_identity()
     import webview
     from screwgen.api import ScrewAPI
@@ -163,9 +170,10 @@ def main():
     core = ScrewAPI(save_dialog=save_dialog)
     holder["win"] = webview.create_window("ScrewGen — Screw CAD Generator", os.path.join(base_dir(), "web", "index.html"),
                                           js_api=LoggedAPI(core), width=1480, height=940, min_size=(1100, 700))
-    holder["win"].events.shown += lambda: win_set_icon(holder["win"])
     # the page loads the CAD kernel itself (kernel_status) right after showing the bundled default model
-    webview.start(http_server=True, icon=icon_path("png"))  # icon= is used by GTK/Qt; Windows uses win_set_icon
+    icon = window_icon()
+    log.info("window icon: %s", icon)
+    webview.start(http_server=True, icon=icon)
     log.info("window closed")
 
 

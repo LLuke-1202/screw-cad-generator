@@ -1,2 +1,2 @@
 cadquery-ocp-novtk==7.9.3.1.1
-pywebview>=5.0
+pywebview==6.2.1
