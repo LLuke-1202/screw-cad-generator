@@ -77,7 +77,10 @@ jobs:
           $root = "portable\ScrewGen"
           & "$root\runtime\python.exe" -c "import webview, clr; print('pywebview + pythonnet import OK')"
           & "$root\runtime\python.exe" -c "import sys; sys.path.insert(0, r'$root\app'); import app; i = app.window_icon(); print('window icon:', i); sys.exit(0 if i and i.endswith('.ico') else 1)"
-          if ($LASTEXITCODE -ne 0) { throw "window icon cannot be loaded" }
+          if ($LASTEXITCODE -ne 0) {
+            if (Test-Path "$root\app\screwgen.log") { Get-Content "$root\app\screwgen.log" }   # shows the real error
+            throw "window icon cannot be loaded"
+          }
           & "$root\runtime\python.exe" "$root\app\app.py" --selftest --out "$env:RUNNER_TEMP\stp"
           $rc = $LASTEXITCODE
           Get-Content "$env:RUNNER_TEMP\stp\selftest.log"
