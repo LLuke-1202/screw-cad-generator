@@ -1,4 +1,4 @@
-# ScrewGen — Screw CAD Generator v1.0.5
+# ScrewGen — Screw CAD Generator v1.0.7
 
 Offline tool that builds real-thread screw models and exports STEP (AP214, mm, single solid).
 Metric / inch · machine, sheet-metal tapping, PT (EJOT K), Delta PT · Flat / Rounded / Socket / Hex heads ·

@@ -204,6 +204,7 @@ async function setSel(patch) {
   }
   if ("drive" in patch) sel.drive_size = null;
   if ("ttype" in patch || "system" in patch) { sel.tip = null; sel.series = "coarse"; sel.custom_pitch = null; }
+  if ("size" in patch || "ttype" in patch || "system" in patch) sel.drive_size = null;   // new size: its standard drive size
   if (("size" in patch || "ttype" in patch || "system" in patch) && !userL) sel.L = null;
   if ("system" in patch) { userL = false; sel.L = null; if (!CAT.sizes[`${patch.system}|${sel.ttype}`].length) sel.ttype = "machine"; }
   if ("system" in patch || "ttype" in patch) {
@@ -251,7 +252,7 @@ $("#side").addEventListener("input", e => {
   pnTimer = setTimeout(async () => { const info = await call("evaluate", P); INFO = info; P = info.params; $("#fnameOut").textContent = info.name; }, 150);
 });
 $("#side").addEventListener("click", async e => {
-  if (e.target.id === "resetBtn") { setSel({}); }
+  if (e.target.id === "resetBtn") { sel.drive_size = null; sel.angle = null; setSel({}); }   // standard drive size + head; keeps type, size, L
   if (e.target.id === "exportBtn") {
     const btn = e.target; btn.disabled = true; btn.textContent = "CHECKING…";
     try {

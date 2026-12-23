@@ -17,7 +17,7 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # portable runtime: find screwgen/
 
-APP_VERSION = "1.0.5"
+APP_VERSION = "1.0.7"
 
 
 def base_dir():

@@ -1,4 +1,6 @@
-"""File name / STEP part name:  [P/N_]Screw_<ThreadType>_<Size>_<Head>_<Drive>  (no spaces)."""
+"""File name / STEP part name:  [P/N_]Screw_<ThreadType>_<Size>_<Head>_<Drive>[_Nylok]  (no spaces).
+Partially threaded: "-t" + thread length b after the length, e.g. M3x0.5x10-t6, No6-32x0.5in-t0.375in
+(no brackets: Creo does not allow them in model names; lower-case t so it is not read as a Torx size)."""
 import re
 from . import spec_data as S
 
@@ -31,6 +33,8 @@ def size_token(p):
         tok = f"{_inch_size(sz)}-{round(S.INCH / p['pitch'])}x{Lt}" if inch else f"{sz}x{Lt}"
     else:  # pt (K30) / delta_pt (30)
         tok = f"{sz}x{Lt}"
+    if p.get("threading") == "partial" and p.get("b"):
+        tok += f"-t{_num(p['b'] / S.INCH)}in" if inch else f"-t{_num(p['b'])}"
     return tok + ("-LH" if p["left"] else "")
 
 
