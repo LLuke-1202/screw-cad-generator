@@ -1,4 +1,4 @@
-ScrewGen v1.0.4 - Screw CAD Generator (macOS, Apple silicon M1/M2/M3/M4)
+ScrewGen v1.0.5 - Screw CAD Generator (macOS, Apple silicon M1/M2/M3/M4)
 
 1. Unzip ScrewGen-mac-arm64.zip to get ScrewGen.app (you can move it to Applications).
 2. Before the first launch, in Terminal (adjust the path if needed):

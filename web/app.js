@@ -345,7 +345,7 @@ loop();
 
 /* ------------------------------------------------------------------ building */
 let buildGen = 0, buildTimer = null, lastKey = "", busyT0 = 0, busyTick = null;
-function paramKey(p) { const { pn, ...rest } = p; return JSON.stringify(rest); }
+function paramKey(p) { const { pn, nylok, ...rest } = p; return JSON.stringify(rest); }   // P/N and Nylok only change the file name
 function setBusy(on, text) {
   const el = $("#busy"); el.classList.toggle("on", on);
   clearInterval(busyTick);
@@ -363,7 +363,10 @@ function updateHud() {
 function scheduleBuild() {
   if (INFO.errors?.length) { built = false; return; }
   const k = paramKey(P);
-  if (k === lastKey && built) { const b = $("#exportBtn"); if (b) b.disabled = false; return; }
+  if (k === lastKey) {   // the model on screen already matches (e.g. a value went out of spec and came back)
+    clearTimeout(buildTimer); buildGen++; setBusy(false); built = true;
+    const b = $("#exportBtn"); if (b) b.disabled = false; return;
+  }
   clearTimeout(buildTimer);
   buildTimer = setTimeout(() => doBuild(k), 250);
 }

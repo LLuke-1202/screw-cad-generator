@@ -1,4 +1,4 @@
-ScrewGen v1.0.4 - Screw CAD Generator (Windows, portable version)
+ScrewGen v1.0.5 - Screw CAD Generator (Windows, portable version)
 
 This version starts with the official, digitally signed Python runtime (runtime\pythonw.exe,
 signed by the Python Software Foundation) instead of a self-built exe.

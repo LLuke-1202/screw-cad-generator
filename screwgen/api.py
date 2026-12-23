@@ -58,6 +58,7 @@ class ScrewAPI:
         self._bodies = {}         # body key -> threaded body (reused when only the head / drive changes)
         self._preview = None      # bundled meshes of the default models: shown before the CAD kernel is loaded
         self._previewed = None    # params last served from the preview cache (solid built in the background later)
+        self._meshes = {}         # params key -> packed mesh, so showing a model again needs no re-meshing
         self._save_dialog = save_dialog
         self._kernel_ok = None
 
@@ -172,6 +173,10 @@ class ScrewAPI:
         """Mesh + edges of a valid parameter set (used by build and by tools/make_preview_cache.py)."""
         from . import occ as O
         timing = {}
+        k = _key(p)
+        if k in self._meshes:
+            timing["mesh_cached"] = 1
+            return self._meshes[k], timing
         shape = self._shape(p, timing)
         t = time.time()
         verts, tris, segs = O.tessellate(shape, max(0.002, p["d"] / 400), 0.2)
@@ -179,6 +184,9 @@ class ScrewAPI:
         t = time.time()
         res = dict(verts=_b64("f", verts), tris=_b64("I", tris), edges=_b64("f", segs), ntri=len(tris) // 3)
         timing["pack"] = time.time() - t
+        if len(self._meshes) > 12:
+            self._meshes.pop(next(iter(self._meshes)))
+        self._meshes[k] = res
         return res, timing
 
     def build(self, p):
