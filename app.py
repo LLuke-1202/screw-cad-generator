@@ -131,7 +131,8 @@ def window_icon():
     if not path:
         return None
     try:
-        import clr  # noqa: F401  (pythonnet, the same runtime pywebview uses)
+        import clr  # pythonnet, the same runtime pywebview uses
+        clr.AddReference("System.Drawing")
         from System.Drawing import Icon
         Icon(path).Dispose()
         return path
